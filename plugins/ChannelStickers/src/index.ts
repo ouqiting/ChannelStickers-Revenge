@@ -11,6 +11,7 @@ import {
 import {
     patchSendStickers,
     patchStickerAssetUrl,
+    patchStickerPickerCategories,
     patchStickerPickerListData,
     patchStickerSearch,
     patchStickerSendability,
@@ -52,6 +53,7 @@ export default {
             patchStickerAssetUrl(),
             ...patchStickerSendability(),
             ...patchStickerPickerListData(),
+            ...patchStickerPickerCategories(),
             patchStickerSearch(),
             ...patchSendStickers()
         );
