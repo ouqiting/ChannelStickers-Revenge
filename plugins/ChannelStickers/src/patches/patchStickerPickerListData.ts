@@ -2,10 +2,45 @@ import { logger } from "@vendetta";
 import { findByName, findByProps } from "@vendetta/metro";
 import { after } from "@vendetta/patcher";
 
+import { CHANNEL_STICKERS_CATEGORY_ID } from "@lib/constants";
 import { type ChannelStickerItem, getCategoryName, useChannelStickers } from "@lib/store";
 
+const RECENT_TYPES = new Set(["RECENT", "FREQUENTLY_USED", "FREQUENT"]);
+const FAVORITE_TYPES = new Set(["FAVORITE", "FAVORITES"]);
 const RECENT_LABEL_HINTS = ["常用", "frequently used", "recent", "最近"];
 const FAVORITE_LABEL_HINTS = ["收藏", "favorites", "favorite"];
+
+function findCategoryInsertIndex(categories: any[]): number {
+    const recentIdx = categories.findIndex(c => RECENT_TYPES.has(String(c?.type ?? c?.id ?? "").toUpperCase()));
+    if (recentIdx !== -1) return recentIdx + 1;
+
+    const favIdx = categories.findIndex(c => FAVORITE_TYPES.has(String(c?.type ?? c?.id ?? "").toUpperCase()));
+    if (favIdx !== -1) return favIdx + 1;
+
+    return 0;
+}
+
+function injectIntoCategories(categories: any[], customStickers: ChannelStickerItem[], categoryName: string): any[] {
+    if (!Array.isArray(categories) || !customStickers.length) return categories;
+    if (categories.some(c => c?.id === CHANNEL_STICKERS_CATEGORY_ID)) return categories;
+
+    // Match the PACK type value used by Discord's StickerCategoryType enum
+    const packSample = categories.find(c => String(c?.type ?? "").toUpperCase() === "PACK" || c?.previewSticker != null);
+    const packType = packSample?.type ?? "PACK";
+
+    const customCategory = {
+        type: packType,
+        id: CHANNEL_STICKERS_CATEGORY_ID,
+        name: categoryName,
+        stickers: customStickers,
+        previewSticker: customStickers[0],
+        isNitroLocked: false
+    };
+
+    const next = categories.slice();
+    next.splice(findCategoryInsertIndex(next), 0, customCategory);
+    return next;
+}
 
 function chunkArray<T>(arr: T[], size: number): T[][] {
     const out: T[][] = [];
@@ -17,7 +52,6 @@ function chunkArray<T>(arr: T[], size: number): T[][] {
 
 function findInsertIndexByLabels(labels: unknown[]): number {
     const lower = labels.map(l => String(l ?? "").toLowerCase());
-
     const recentIdx = lower.findIndex(l => RECENT_LABEL_HINTS.some(h => l.includes(h)));
     if (recentIdx !== -1) return recentIdx + 1;
 
@@ -33,14 +67,12 @@ function insertAt<T>(arr: T[], index: number, value: T): T[] {
     return next;
 }
 
-function patchListDataResult(res: any, customStickers: ChannelStickerItem[], categoryName: string) {
+function patchListDataFallback(res: any, customStickers: ChannelStickerItem[], categoryName: string) {
     try {
         if (!res || typeof res !== "object" || !customStickers.length) return res;
         if (!Array.isArray(res.sections) || !Array.isArray(res.rowsBySection) || !Array.isArray(res.sectionLabels)) {
             return res;
         }
-
-        // Avoid double insertion if already injected
         if (res.sectionLabels.includes(categoryName)) return res;
 
         const rowSize = typeof res.rowSize === "number" && res.rowSize > 0 ? res.rowSize : 4;
@@ -57,10 +89,7 @@ function patchListDataResult(res: any, customStickers: ChannelStickerItem[], cat
             ...res,
             sections: insertAt(res.sections, insertIdx, rowCount),
             sectionLabels: insertAt(res.sectionLabels, insertIdx, categoryName),
-            rowsBySection: insertAt(res.rowsBySection, insertIdx, {
-                type: 0,
-                stickersByRow
-            })
+            rowsBySection: insertAt(res.rowsBySection, insertIdx, { type: 0, stickersByRow })
         };
 
         if (Array.isArray(res.sectionHeights)) {
@@ -78,12 +107,29 @@ function patchListDataResult(res: any, customStickers: ChannelStickerItem[], cat
 
         return next;
     } catch (err) {
-        logger.error("[ChannelStickers] Failed to inject custom section into useStickerPickerListData", err);
+        logger.error("[ChannelStickers] Failed to inject into useStickerPickerListData", err);
         return res;
     }
 }
 
 export function patchStickerPickerListData(): (() => boolean)[] {
+    // Primary path: patch useStickerCategories so both the sticker list AND bottom category bar stay in sync
+    const stickersHooks = findByProps("useStickerCategories") as any;
+    if (stickersHooks && typeof stickersHooks.useStickerCategories === "function") {
+        return [
+            after("useStickerCategories", stickersHooks, (_args: any[], res: any) => {
+                try {
+                    const customStickers = useChannelStickers();
+                    return injectIntoCategories(res, customStickers, getCategoryName());
+                } catch (err) {
+                    logger.error("[ChannelStickers] Failed to inject into useStickerCategories", err);
+                    return res;
+                }
+            })
+        ];
+    }
+
+    // Fallback path: patch useStickerPickerListData directly if useStickerCategories is unavailable
     const listDataMod = findByProps("useStickerPickerListData") ?? findByName("useStickerPickerListData", false);
     if (!listDataMod) return [];
 
@@ -98,7 +144,7 @@ export function patchStickerPickerListData(): (() => boolean)[] {
     return [
         after(key, listDataMod, (_args: any[], res: any) => {
             const customStickers = useChannelStickers();
-            return patchListDataResult(res, customStickers, getCategoryName());
+            return patchListDataFallback(res, customStickers, getCategoryName());
         })
     ];
 }

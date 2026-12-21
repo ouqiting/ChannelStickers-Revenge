@@ -11,7 +11,6 @@ import {
 import {
     patchSendStickers,
     patchStickerAssetUrl,
-    patchStickerPickerCategories,
     patchStickerPickerListData,
     patchStickerSearch,
     patchStickerSendability,
@@ -49,11 +48,10 @@ function onMessageDeleteBulk(event: { channelId?: string; ids?: string[]; }) {
 export default {
     onLoad() {
         unpatches.push(
-            patchStickersStore(),
+            ...patchStickersStore(),
             patchStickerAssetUrl(),
             ...patchStickerSendability(),
             ...patchStickerPickerListData(),
-            ...patchStickerPickerCategories(),
             patchStickerSearch(),
             ...patchSendStickers()
         );
