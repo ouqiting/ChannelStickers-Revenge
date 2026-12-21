@@ -3,6 +3,7 @@ import { findByName, findByProps } from "@vendetta/metro";
 import { after } from "@vendetta/patcher";
 
 import { CHANNEL_STICKERS_CATEGORY_ID } from "@lib/constants";
+import { writeDebugDump } from "@lib/file";
 import { type ChannelStickerItem, getCategoryName, getStickerPreviewUrl, useChannelStickers } from "@lib/store";
 
 const RECENT_TYPES = new Set(["RECENT", "FREQUENTLY_USED", "FREQUENT"]);
@@ -158,43 +159,48 @@ function injectIntoList(list: any[], stickers: ChannelStickerItem[], name: strin
     return next;
 }
 
-function logStructureOnce(source: string, res: any) {
+function summarizeValue(val: any, depth = 0): any {
+    if (val === null || val === undefined) return val;
+    if (typeof val === "string") return val.length > 80 ? `${val.slice(0, 80)}...` : val;
+    if (typeof val === "number" || typeof val === "boolean") return val;
+    if (typeof val === "function") return `[Function ${val.name || "anon"}]`;
+    if (depth >= 4) return Array.isArray(val) ? `[Array(${val.length})]` : "[Object]";
+    if (Array.isArray(val)) {
+        return {
+            __arrayLen: val.length,
+            first2: val.slice(0, 2).map(item => summarizeValue(item, depth + 1))
+        };
+    }
+    if (typeof val === "object") {
+        const out: Record<string, any> = {};
+        const keys = Object.keys(val).slice(0, 25);
+        for (const k of keys) {
+            out[k] = summarizeValue(val[k], depth + 1);
+        }
+        return out;
+    }
+    return String(val);
+}
+
+function logStructureOnce(source: string, res: any, stickersCount: number) {
     if (loggedShape) return;
     loggedShape = true;
     try {
-        if (Array.isArray(res)) {
-            const sample = res[0];
-            logger.log(`[ChannelStickers] ${source} returned Array(${res.length}), first keys:`, sample ? Object.keys(sample) : "empty");
-        } else if (res && typeof res === "object") {
-            const summary: Record<string, any> = {};
-            for (const k of Object.keys(res)) {
-                const v = res[k];
-                if (Array.isArray(v)) {
-                    const first = v[0];
-                    const firstItem = first?.data?.[0] ?? first?.stickers?.[0] ?? first?.items?.[0];
-                    summary[k] = {
-                        len: v.length,
-                        firstKeys: first && typeof first === "object" ? Object.keys(first) : typeof first,
-                        firstType: first?.type,
-                        firstItemKeys: Array.isArray(firstItem)
-                            ? `Array(${firstItem.length})`
-                            : firstItem && typeof firstItem === "object"
-                                ? Object.keys(firstItem)
-                                : typeof firstItem
-                    };
-                } else {
-                    summary[k] = typeof v;
-                }
-            }
-            logger.log(`[ChannelStickers] ${source} shape:`, JSON.stringify(summary));
-        }
+        const dump = {
+            source,
+            stickersCount,
+            result: summarizeValue(res, 0)
+        };
+        writeDebugDump("debug.json", dump);
+        logger.log(`[ChannelStickers] ${source} dumped to cache`);
     } catch { }
 }
 
 function patchHookResult(source: string, res: any, stickers: ChannelStickerItem[], name: string) {
     try {
-        if (!res || !stickers.length) return res;
-        logStructureOnce(source, res);
+        if (!res) return res;
+        logStructureOnce(source, res, stickers.length);
+        if (!stickers.length) return res;
 
         if (Array.isArray(res)) {
             return injectIntoList(res, stickers, name);
@@ -229,6 +235,15 @@ export function patchStickerPickerListData(): (() => boolean)[] {
     const unpatches: (() => boolean)[] = [];
 
     const listDataMod = findByProps("useStickerPickerListData") ?? findByName("useStickerPickerListData", false);
+    const categoriesMod = findByProps("useStickerPickerCategories") as any;
+
+    writeDebugDump("init.json", {
+        hasListDataMod: Boolean(listDataMod),
+        listDataKeys: listDataMod ? Object.keys(listDataMod).slice(0, 20) : [],
+        hasCategoriesMod: Boolean(categoriesMod),
+        categoriesKeys: categoriesMod ? Object.keys(categoriesMod).slice(0, 20) : []
+    });
+
     if (listDataMod) {
         const key = typeof listDataMod.useStickerPickerListData === "function"
             ? "useStickerPickerListData"
@@ -246,7 +261,6 @@ export function patchStickerPickerListData(): (() => boolean)[] {
         }
     }
 
-    const categoriesMod = findByProps("useStickerPickerCategories") as any;
     if (categoriesMod && categoriesMod !== listDataMod && typeof categoriesMod.useStickerPickerCategories === "function") {
         unpatches.push(
             after("useStickerPickerCategories", categoriesMod, (_args: any[], res: any) => {
