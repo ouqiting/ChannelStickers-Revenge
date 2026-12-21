@@ -98,12 +98,17 @@ export function buildMediaProxyUrl(
     return { url: proxyUrl, width: targetWidth, height: targetHeight };
 }
 
+export interface CachedStickerFile {
+    uri: string;
+    size?: number;
+}
+
 export async function downloadStickerToCache(
     stickerId: string,
     url: string,
     ext: string,
     sizeTag: number
-): Promise<string | null> {
+): Promise<CachedStickerFile | null> {
     const fileMod = getFileModule();
     if (!fileMod?.writeFile) {
         logger.error("[ChannelStickers] Native FileModule.writeFile is unavailable");
@@ -117,7 +122,13 @@ export async function downloadStickerToCache(
         const fullPath = `${cacheDir.replace(/\/$/, "")}/${relPath}`;
         try {
             if (await fileMod.fileExists(fullPath)) {
-                return fullPath.startsWith("file://") ? fullPath : `file://${fullPath}`;
+                const uri = fullPath.startsWith("file://") ? fullPath : `file://${fullPath}`;
+                let size: number | undefined;
+                try {
+                    const stat = await (fileMod as any).getSize?.(fullPath);
+                    if (typeof stat === "number" && stat > 0) size = stat;
+                } catch { }
+                return { uri, size };
             }
         } catch { }
     }
@@ -132,12 +143,18 @@ export async function downloadStickerToCache(
     const writtenPath = await fileMod.writeFile("cache", relPath, base64, "base64");
 
     if (typeof writtenPath === "string" && writtenPath.length > 0) {
-        return writtenPath.startsWith("file://") ? writtenPath : `file://${writtenPath}`;
+        return {
+            uri: writtenPath.startsWith("file://") ? writtenPath : `file://${writtenPath}`,
+            size: buffer.byteLength
+        };
     }
 
     if (cacheDir) {
         const fallbackPath = `${cacheDir.replace(/\/$/, "")}/${relPath}`;
-        return fallbackPath.startsWith("file://") ? fallbackPath : `file://${fallbackPath}`;
+        return {
+            uri: fallbackPath.startsWith("file://") ? fallbackPath : `file://${fallbackPath}`,
+            size: buffer.byteLength
+        };
     }
 
     return null;
