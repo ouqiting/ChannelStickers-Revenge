@@ -1,5 +1,5 @@
 import { logger } from "@vendetta";
-import { findByProps } from "@vendetta/metro";
+import { findByProps, findByStoreName } from "@vendetta/metro";
 import { storage } from "@vendetta/plugin";
 import React from "react";
 
@@ -13,6 +13,7 @@ const URL_EXPIRY_BUFFER_MS = 5 * 60 * 1000;
 const IMAGE_EXTENSIONS = /\.(png|jpe?g|webp|gif)$/i;
 
 const RestAPI = findByProps("get", "post", "patch", "del");
+const ChannelStore = findByStoreName("ChannelStore");
 
 export interface ChannelStickerRecord {
     id: string;
@@ -207,6 +208,11 @@ function normalizeAndNameRecords(records: ChannelStickerRecord[]): ChannelSticke
     return named.sort(compareDisplayOrder);
 }
 
+function getActiveGuildId(): string {
+    if (!activeChannelId) return "";
+    return ChannelStore?.getChannel?.(activeChannelId)?.guild_id ?? "";
+}
+
 function toStickerItem(record: ChannelStickerRecord): ChannelStickerItem {
     return {
         id: record.id,
@@ -217,7 +223,7 @@ function toStickerItem(record: ChannelStickerRecord): ChannelStickerItem {
         available: true,
         description: record.name,
         tags: record.name,
-        guild_id: "",
+        guild_id: getActiveGuildId(),
         isChannelSticker: true,
         url: record.url,
         contentType: record.contentType,
