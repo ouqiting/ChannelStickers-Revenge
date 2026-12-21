@@ -169,12 +169,3 @@ export async function clearStickerFileCache(): Promise<void> {
         logger.warn("[ChannelStickers] Failed to clear cache folder", err);
     }
 }
-
-export async function writeDebugDump(filename: string, payload: unknown): Promise<void> {
-    const fileMod = getFileModule();
-    if (!fileMod?.writeFile) return;
-    try {
-        const text = JSON.stringify(payload, null, 2);
-        await fileMod.writeFile("cache", `${CACHE_SUBDIR}/${filename}`, text, "utf8");
-    } catch { }
-}

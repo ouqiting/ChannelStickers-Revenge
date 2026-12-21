@@ -8,8 +8,7 @@ import {
     downloadStickerToCache,
     getImageExtension,
     getImageMimeType,
-    sanitizeFileName,
-    writeDebugDump
+    sanitizeFileName
 } from "./file";
 import {
     type ChannelStickerItem,
@@ -19,7 +18,6 @@ import {
 } from "./store";
 
 const UploadManager = findByProps("addFiles", "clearAll") ?? findByProps("addFile", "clearAll");
-const UploadAttachmentStore = findByStoreName("UploadAttachmentStore");
 const SelectedChannelStore = findByStoreName("SelectedChannelStore");
 const ExpressionPickerStore = findByProps("closeExpressionPicker");
 
@@ -107,31 +105,6 @@ export async function insertStickerIntoChatbox(sticker: ChannelStickerItem, chan
                 draftType: 0
             });
         }
-
-        // Capture upload error details if CloudUpload fails on mobile
-        setTimeout(() => {
-            try {
-                const uploads: any[] = UploadAttachmentStore?.getUploads?.(targetChannelId, 0) ?? [];
-                const u = uploads.find(item => item?.id === uploadId) ?? uploads[uploads.length - 1];
-                if (!u) return;
-                const dumpErr = (err: any) => {
-                    writeDebugDump("upload_err.json", {
-                        uploadId,
-                        status: u.status,
-                        currentSize: u.currentSize,
-                        filename: u.filename,
-                        mimeType: u.mimeType,
-                        uri: u.item?.uri,
-                        error: err ? (err.message ?? String(err)) : u.error ? String(u.error) : null
-                    });
-                };
-                if (u.status === "ERROR" || u.error) {
-                    dumpErr(u.error);
-                } else if (typeof u.on === "function") {
-                    u.on("error", dumpErr);
-                }
-            } catch { }
-        }, 50);
     } catch (err) {
         logger.error("[ChannelStickers] Failed to insert sticker into chatbox", err);
         showToast("放入贴纸失败，请重试或重新同步");
