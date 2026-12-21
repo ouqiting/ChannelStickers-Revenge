@@ -1,0 +1,114 @@
+import { logger } from "@vendetta";
+import { findByProps, findByStoreName } from "@vendetta/metro";
+import { showToast } from "@vendetta/ui/toasts";
+
+import {
+    buildMediaProxyUrl,
+    downloadStickerToCache,
+    getImageExtension,
+    getImageMimeType,
+    sanitizeFileName
+} from "./file";
+import {
+    type ChannelStickerItem,
+    getStickerSize,
+    isAttachmentUrlExpired,
+    refreshStickerUrl
+} from "./store";
+
+const UploadManager = findByProps("addFiles", "clearAll") ?? findByProps("addFile", "clearAll");
+const SelectedChannelStore = findByStoreName("SelectedChannelStore");
+const ExpressionPickerStore = findByProps("closeExpressionPicker");
+
+function closePickerIfOpen() {
+    try {
+        ExpressionPickerStore?.closeExpressionPicker?.();
+    } catch { }
+}
+
+export async function insertStickerIntoChatbox(sticker: ChannelStickerItem, channelId?: string): Promise<void> {
+    const targetChannelId = channelId ?? SelectedChannelStore?.getChannelId?.();
+    if (!targetChannelId) {
+        showToast("无法获取当前聊天频道");
+        return;
+    }
+
+    if (!UploadManager?.addFiles && !UploadManager?.addFile) {
+        showToast("无法找到上传管理器，请检查 Discord 版本兼容性");
+        return;
+    }
+
+    closePickerIfOpen();
+
+    try {
+        let baseUrl = sticker.url;
+        if (isAttachmentUrlExpired(baseUrl)) {
+            baseUrl = await refreshStickerUrl(sticker);
+        }
+
+        const targetSize = getStickerSize();
+        const isResizedStatic = !sticker.isAnimated && targetSize > 0;
+        const { url: downloadUrl, width, height } = buildMediaProxyUrl(
+            baseUrl,
+            targetSize,
+            sticker.isAnimated,
+            sticker.width,
+            sticker.height
+        );
+
+        const ext = isResizedStatic ? "png" : getImageExtension(sticker.contentType, sticker.filename, sticker.isAnimated);
+        const mimeType = isResizedStatic ? "image/png" : getImageMimeType(sticker.contentType, ext, sticker.isAnimated);
+        const safeName = `${sanitizeFileName(sticker.name)}.${ext}`;
+
+        let localUri: string | null = null;
+        try {
+            localUri = await downloadStickerToCache(sticker.id, downloadUrl, ext, sticker.isAnimated ? 0 : targetSize);
+        } catch {
+            // Retry once after refreshing attachment URL signature
+            const refreshed = await refreshStickerUrl(sticker);
+            const retryInfo = buildMediaProxyUrl(refreshed, targetSize, sticker.isAnimated, sticker.width, sticker.height);
+            localUri = await downloadStickerToCache(sticker.id, retryInfo.url, ext, sticker.isAnimated ? 0 : targetSize);
+        }
+
+        if (!localUri) {
+            showToast(`贴纸 "${sticker.name}" 下载失败，请尝试重新同步`);
+            return;
+        }
+
+        const filePayload = {
+            uri: localUri,
+            filename: safeName,
+            name: safeName,
+            mimeType,
+            type: mimeType,
+            isImage: true,
+            classification: "image",
+            platform: 1,
+            item: {
+                originalUri: localUri,
+                uri: localUri,
+                filename: safeName,
+                mimeType,
+                width,
+                height
+            }
+        };
+
+        if (typeof UploadManager.addFiles === "function") {
+            UploadManager.addFiles({
+                files: [filePayload],
+                channelId: targetChannelId,
+                draftType: 0
+            });
+        } else {
+            UploadManager.addFile({
+                file: filePayload,
+                channelId: targetChannelId,
+                draftType: 0
+            });
+        }
+    } catch (err) {
+        logger.error("[ChannelStickers] Failed to insert sticker into chatbox", err);
+        showToast("放入贴纸失败，请重试或重新同步");
+    }
+}

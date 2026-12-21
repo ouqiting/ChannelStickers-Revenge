@@ -1,0 +1,29 @@
+{
+    "private": true,
+    "scripts": {
+        "build": "rollup --config rollup.config.ts --configPlugin swc3 --filterLogs !code:MISSING_NAME_OPTION_FOR_IIFE_EXPORT",
+        "test-ts": "tsc --noEmit -p plugins/ChannelStickers/tsconfig.json",
+        "watch": "pnpm build --watch"
+    },
+    "devDependencies": {
+        "@react-native-clipboard/clipboard": "^1.14.1",
+        "@rollup/plugin-terser": "^0.4.4",
+        "@swc/helpers": "^0.5.12",
+        "@types/lodash": "~4.17.7",
+        "@types/node": "^20.14.11",
+        "@types/react": "~18.2.79",
+        "@types/react-native": "~0.72.8",
+        "rollup": "^4.18.1",
+        "rollup-plugin-swc3": "^0.11.2",
+        "typescript": "^5.5.3",
+        "vendetta-types": "latest"
+    },
+    "engines": {
+        "node": ">=20.9.0"
+    },
+    "pnpm": {
+        "onlyBuiltDependencies": [
+            "@swc/core"
+        ]
+    }
+}
