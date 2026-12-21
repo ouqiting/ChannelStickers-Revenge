@@ -76,22 +76,16 @@ export async function insertStickerIntoChatbox(sticker: ChannelStickerItem, chan
         }
 
         const filePayload = {
+            platform: 0,
+            id: `${sticker.id}_${Date.now()}`,
             uri: localUri,
             filename: safeName,
-            name: safeName,
             mimeType,
-            type: mimeType,
+            origin: "file_picker",
             isImage: true,
             classification: "image",
-            platform: 1,
-            item: {
-                originalUri: localUri,
-                uri: localUri,
-                filename: safeName,
-                mimeType,
-                width,
-                height
-            }
+            width,
+            height
         };
 
         if (typeof UploadManager.addFiles === "function") {
